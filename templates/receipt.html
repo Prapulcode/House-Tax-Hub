@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Receipt {{ payment.receipt_no }} – House Tax Hub{% endblock %}
+
+{% block content %}
+<div class="container">
+  <div class="no-print" style="max-width:780px; margin:20px auto 0; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <a href="javascript:history.back()" class="btn btn-outline">&larr; Back</a>
+    <button type="button" class="btn btn-primary" onclick="window.print()">&#128424; Print / Save as PDF Receipt</button>
+  </div>
+
+  <article class="receipt-sheet">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; border-bottom:2px solid var(--border); padding-bottom:16px; flex-wrap:wrap;">
+      <div>
+        <div class="badge badge-info" style="margin-bottom:6px;">OFFICIAL DIGITAL REVENUE RECEIPT</div>
+        <h2 style="margin:0; font-size:1.45rem; color:var(--primary-dark);">House Tax Hub &mdash; Gram Panchayat Office</h2>
+        <div class="section-sub">Assessment Cycle: {{ payment.assessment_year }} &middot; Digital Public Revenue Ledger</div>
+      </div>
+
+      <div style="text-align:center;">
+        <div id="receiptQrSeal" class="qr-seal" data-qr-seed="{{ payment.receipt_no }}|{{ payment.verification_hash }}"></div>
+        <div style="font-size:0.7rem; color:var(--muted); margin-top:4px;">HMAC Seal</div>
+      </div>
+    </div>
+
+    <div style="margin:16px 0; padding:12px 14px; border-radius:10px; background:{% if is_authentic %}var(--success-bg){% else %}var(--danger-bg){% endif %}; color:{% if is_authentic %}var(--success){% else %}var(--danger){% endif %}; font-size:0.9rem;">
+      {% if is_authentic %}
+        <strong>&#10004; Cryptographically Verified Receipt:</strong> Signature <code>{{ payment.verification_hash }}</code> matches the Gram Panchayat ledger.
+      {% else %}
+        <strong>&#9888; Signature Warning:</strong> Receipt integrity check failed.
+      {% endif %}
+    </div>
+
+    <div class="grid-2" style="gap:14px; margin-bottom:18px; font-size:0.92rem;">
+      <div>
+        <div class="section-sub">Receipt Number</div>
+        <strong>{{ payment.receipt_no }}</strong>
+      </div>
+      <div>
+        <div class="section-sub">Payment Timestamp</div>
+        <strong>{{ payment.paid_at }}</strong>
+      </div>
+      <div>
+        <div class="section-sub">Property Number</div>
+        <strong>{{ payment.property_no }}</strong>
+      </div>
+      <div>
+        <div class="section-sub">Owner Name</div>
+        <strong>{{ payment.owner_name }}</strong>
+      </div>
+      <div>
+        <div class="section-sub">Ward &amp; Address</div>
+        <strong>Ward {{ payment.ward }}, {{ payment.address }}</strong>
+      </div>
+      <div>
+        <div class="section-sub">Property Type &amp; Area</div>
+        <strong>{{ payment.property_type }} ({{ payment.area_sqft }} sq.ft)</strong>
+      </div>
+      <div>
+        <div class="section-sub">Payment Mode</div>
+        <strong>{{ payment.payment_mode }}</strong>
+      </div>
+      <div>
+        <div class="section-sub">Recorded By</div>
+        <strong>{{ payment.recorded_by }}</strong>
+      </div>
+    </div>
+
+    <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:10px; padding:16px; display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-weight:700;">Total House Tax Paid ({{ payment.assessment_year }})</div>
+        <div class="section-sub">25% of this collection is earmarked for Ward {{ payment.ward }} civic works</div>
+      </div>
+      <div style="font-size:1.75rem; font-weight:800; color:var(--primary-dark);">
+        ₹{{ "{:,.2f}".format(payment.amount) }}
+      </div>
+    </div>
+
+    <div style="margin-top:18px; font-size:0.8rem; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <span>Verify anytime at <strong>/</strong> using Receipt No <code>{{ payment.receipt_no }}</code> &amp; Hash <code>{{ payment.verification_hash }}</code></span>
+      <span>Computer-generated receipt &bull; No physical stamp required</span>
+    </div>
+  </article>
+</div>
+{% endblock %}

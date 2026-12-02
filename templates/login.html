@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Login – House Tax Hub{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="container" style="max-width:920px;">
+    <div class="grid-2" style="align-items:start;">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Portal Sign In</h2>
+            <p class="section-sub">Residents log in with Property Number; Staff use Admin ID</p>
+          </div>
+        </div>
+
+        {% if error %}
+          <div style="background:var(--danger-bg); color:var(--danger); border:1px solid #fca5a5; padding:10px 12px; border-radius:9px; font-size:0.88rem; margin-bottom:14px;">
+            {{ error }}
+          </div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('login') }}" id="loginForm">
+          <div class="form-group">
+            <label class="form-label" for="identifier">Property Number / Username / Phone</label>
+            <input id="identifier" name="identifier" class="input" type="text" placeholder="e.g., GP-W1-101 or admin" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="password">Password / PIN</label>
+            <input id="password" name="password" class="input" type="password" placeholder="Enter password or 4-digit PIN" required />
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to Portal</button>
+        </form>
+      </div>
+
+      <div class="card" style="background:var(--surface-alt);">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Quick Demo Access</h3>
+            <p class="section-sub">Click any card to auto-fill credentials and explore</p>
+          </div>
+        </div>
+
+        <div style="display:grid; gap:10px;">
+          <button type="button" class="card" style="text-align:left; cursor:pointer; padding:14px;" onclick="fillDemo('GP-W1-101', '1234')">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Resident (Pending Tax)</strong>
+              <span class="badge badge-pending">Pending</span>
+            </div>
+            <div class="section-sub">Lakshmi Narayana &middot; <code>GP-W1-101</code> / PIN: <code>1234</code></div>
+            <div style="font-size:0.78rem; color:var(--primary); margin-top:4px;">Test online payment, QR receipt &amp; unlocking Civic Vote</div>
+          </button>
+
+          <button type="button" class="card" style="text-align:left; cursor:pointer; padding:14px;" onclick="fillDemo('GP-W3-301', '1234')">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Resident (Overdue Tax)</strong>
+              <span class="badge badge-overdue">Overdue</span>
+            </div>
+            <div class="section-sub">Kavitha Hegde &middot; <code>GP-W3-301</code> / PIN: <code>1234</code></div>
+            <div style="font-size:0.78rem; color:var(--primary); margin-top:4px;">Test voice summary readout &amp; overdue clearance</div>
+          </button>
+
+          <button type="button" class="card" style="text-align:left; cursor:pointer; padding:14px;" onclick="fillDemo('GP-W2-202', '1234')">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Resident (Already Paid)</strong>
+              <span class="badge badge-paid">Paid</span>
+            </div>
+            <div class="section-sub">Mahesh Gowda &middot; <code>GP-W2-202</code> / PIN: <code>1234</code></div>
+            <div style="font-size:0.78rem; color:var(--primary); margin-top:4px;">View QR-verified receipt &amp; civic vote status</div>
+          </button>
+
+          <button type="button" class="card" style="text-align:left; cursor:pointer; padding:14px; border-color:var(--primary);" onclick="fillDemo('admin', 'admin123')">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Panchayat Administrator / Clerk</strong>
+              <span class="badge badge-info">Admin</span>
+            </div>
+            <div class="section-sub">Ramesh Kulkarni &middot; <code>admin</code> / Pass: <code>admin123</code></div>
+            <div style="font-size:0.78rem; color:var(--primary); margin-top:4px;">Manage properties, GIS Ward Map, Route Planner &amp; CSV Reports</div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function fillDemo(id, pw) {
+  document.getElementById("identifier").value = id;
+  document.getElementById("password").value = pw;
+  document.getElementById("loginForm").submit();
+}
+</script>
+{% endblock %}

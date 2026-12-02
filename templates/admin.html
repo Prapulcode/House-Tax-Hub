@@ -1,0 +1,599 @@
+{% extends "base.html" %}
+{% block title %}Admin Control Center – House Tax Hub{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h1 style="margin:0; font-size:1.65rem;" data-i18n="admin_welcome">Panchayat Revenue &amp; Ward Control Center</h1>
+        <p class="section-sub">Signed in as <strong>{{ user.full_name }}</strong> &middot; Assessment Cycle 2026-27</p>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" onclick="openAddPropertyModal()">+ Add Property</button>
+        <a href="{{ url_for('api_admin_export_csv') }}" class="btn btn-outline">&#128229; Export CSV Report</a>
+        <button type="button" class="btn btn-outline" onclick="window.print()">&#128424; Print Summary</button>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:22px;">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Properties</div>
+        <div class="kpi-value">{{ stats.total_properties or 0 }}</div>
+        <div class="kpi-foot">{{ stats.paid_count or 0 }} Paid &middot; {{ (stats.pending_count or 0) + (stats.overdue_count or 0) }} Unpaid</div>
+      </div>
+      <div class="kpi-card success">
+        <div class="kpi-label">Revenue Collected</div>
+        <div class="kpi-value">₹{{ "{:,.0f}".format(stats.total_collected or 0) }}</div>
+        <div class="kpi-foot">Updated live with receipts</div>
+      </div>
+      <div class="kpi-card warning">
+        <div class="kpi-label">Pending Dues</div>
+        <div class="kpi-value">₹{{ "{:,.0f}".format(stats.total_pending or 0) }}</div>
+        <div class="kpi-foot">{{ stats.pending_count or 0 }} regular pending</div>
+      </div>
+      <div class="kpi-card danger">
+        <div class="kpi-label">Overdue Defaulters</div>
+        <div class="kpi-value">{{ stats.overdue_count or 0 }}</div>
+        <div class="kpi-foot">Flagged in Route Planner</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs" data-tab-group>
+        <button type="button" class="tab-btn active" data-tab="tab-gis">🗺️ Ward GIS Parcel Map</button>
+        <button type="button" class="tab-btn" data-tab="tab-records">🏠 Property &amp; Tax Records</button>
+        <button type="button" class="tab-btn" data-tab="tab-route">🚶 Smart Defaulter Route &amp; Notices</button>
+        <button type="button" class="tab-btn" data-tab="tab-ledger">🧾 Receipts &amp; Civic Projects</button>
+      </div>
+
+      <!-- TAB 1: Interactive Ward GIS Parcel Map -->
+      <div id="tab-gis" class="tab-panel active">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+          <p class="section-sub" style="margin:0;">Click any property plot tile to inspect details, record counter payment, edit assessment, or generate a demand notice.</p>
+          <div style="display:flex; gap:8px; font-size:0.8rem;">
+            <span class="badge badge-paid">Paid</span>
+            <span class="badge badge-pending">Pending</span>
+            <span class="badge badge-overdue">Overdue</span>
+          </div>
+        </div>
+
+        <div class="ward-map-grid">
+          {% for ward_num in [1, 2, 3, 4] %}
+            {% set w_props = ward_map[ward_num] %}
+            {% set w_paid = w_props | selectattr('status', 'equalto', 'Paid') | list | length %}
+            <div class="ward-block">
+              <div class="ward-block-head">
+                <span>Ward {{ ward_num }}</span>
+                <span class="badge badge-info">{{ w_paid }}/{{ w_props | length }} Paid</span>
+              </div>
+              <div class="plot-grid">
+                {% for p in w_props %}
+                  <button
+                    type="button"
+                    class="plot-tile {{ p.status | lower }}"
+                    onclick='inspectPlot({{ p | tojson }})'
+                  >
+                    <div class="plot-no">{{ p.property_no }}</div>
+                    <div class="plot-owner">{{ p.owner_name }}</div>
+                    <div class="plot-amt">₹{{ "{:,.0f}".format(p.tax_amount) }} &middot; {{ p.status }}</div>
+                  </button>
+                {% endfor %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- TAB 2: Property Records Table -->
+      <div id="tab-records" class="tab-panel">
+        <div style="display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+          <input id="adminSearch" class="input" style="max-width:300px;" type="text" placeholder="Filter by Property No, Owner, Street..." oninput="filterAdminTable()" />
+          <select id="adminStatusFilter" class="select" style="max-width:180px;" onchange="filterAdminTable()">
+            <option value="ALL">All Statuses</option>
+            <option value="Paid">Paid</option>
+            <option value="Pending">Pending</option>
+            <option value="Overdue">Overdue</option>
+          </select>
+          <select id="adminWardFilter" class="select" style="max-width:160px;" onchange="filterAdminTable()">
+            <option value="ALL">All Wards</option>
+            <option value="1">Ward 1</option>
+            <option value="2">Ward 2</option>
+            <option value="3">Ward 3</option>
+            <option value="4">Ward 4</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table id="propertiesTable">
+            <thead>
+              <tr>
+                <th>Property No</th>
+                <th>Owner &amp; Phone</th>
+                <th>Ward / Address</th>
+                <th>Type &amp; Area</th>
+                <th>Tax (INR)</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in properties %}
+                {% set p_dict = {
+                  'id': p.id,
+                  'property_no': p.property_no,
+                  'owner_name': p.owner_name,
+                  'phone': p.phone,
+                  'ward': p.ward,
+                  'street': p.street,
+                  'address': p.address,
+                  'property_type': p.property_type,
+                  'area_sqft': p.area_sqft,
+                  'tax_amount': p.tax_amount,
+                  'due_date': p.due_date,
+                  'status': p.status
+                } %}
+                <tr data-search="{{ (p.property_no ~ ' ' ~ p.owner_name ~ ' ' ~ p.street) | lower }}" data-status="{{ p.status }}" data-ward="{{ p.ward }}">
+                  <td><strong>{{ p.property_no }}</strong></td>
+                  <td>{{ p.owner_name }}<br/><span class="section-sub">{{ p.phone }}</span></td>
+                  <td>Ward {{ p.ward }} &middot; {{ p.street }}<br/><span class="section-sub">{{ p.address }}</span></td>
+                  <td>{{ p.property_type }}<br/><span class="section-sub">{{ p.area_sqft }} sq.ft</span></td>
+                  <td><strong>₹{{ "{:,.2f}".format(p.tax_amount) }}</strong></td>
+                  <td>
+                    <span class="badge {% if p.status == 'Paid' %}badge-paid{% elif p.status == 'Overdue' %}badge-overdue{% else %}badge-pending{% endif %}">
+                      {{ p.status }}
+                    </span>
+                  </td>
+                  <td>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                      <button type="button" class="btn btn-sm btn-outline" onclick='openEditPropertyModal({{ p_dict | tojson }})'>Edit</button>
+                      {% if p.status != 'Paid' %}
+                        <button type="button" class="btn btn-sm btn-primary" onclick='openRecordPaymentModal({{ p_dict | tojson }})'>Record Pay</button>
+                      {% endif %}
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: Smart Defaulter Route Planner & Bilingual Notice Generator -->
+      <div id="tab-route" class="tab-panel">
+        <div class="grid-2">
+          <div>
+            <h3 class="card-title" style="margin-bottom:6px;">Priority Collection Route ({{ unpaid_route | length }} Unpaid)</h3>
+            <p class="section-sub" style="margin-bottom:12px;">Automatically ordered by Overdue severity first, then Ward &amp; Street for optimal door-to-door rounds.</p>
+
+            {% for u in unpaid_route %}
+              <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; background:{% if u.status == 'Overdue' %}#fef2f2{% else %}#ffffff{% endif %};">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <div>
+                    <strong>{{ u.property_no }}</strong> &middot; {{ u.owner_name }}
+                    <div class="section-sub">Ward {{ u.ward }}, {{ u.street }} &middot; 📞 {{ u.phone }}</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <strong>₹{{ "{:,.2f}".format(u.tax_amount) }}</strong><br/>
+                    <span class="badge {% if u.status == 'Overdue' %}badge-overdue{% else %}badge-pending{% endif %}">{{ u.status }}</span>
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-outline" onclick='generateNotice({{ u | tojson }})'>📄 Bilingual Demand Notice</button>
+                  <button type="button" class="btn btn-sm btn-outline" onclick="openVisitModal('{{ u.property_no }}')">📝 Log Visit</button>
+                  <button type="button" class="btn btn-sm btn-primary" onclick='openRecordPaymentModal({{ u | tojson }})'>Collect Now</button>
+                </div>
+              </div>
+            {% endfor %}
+            {% if not unpaid_route %}
+              <p class="badge badge-paid">100% Collection Achieved! No pending properties.</p>
+            {% endif %}
+          </div>
+
+          <div>
+            <h3 class="card-title" style="margin-bottom:6px;">Bilingual Demand Notice &amp; Field Visit Log</h3>
+            <div id="noticePreviewBox" class="card" style="background:var(--surface-alt); margin-bottom:16px;">
+              <p class="section-sub" style="margin:0;">Select <strong>Bilingual Demand Notice</strong> on any unpaid property to generate an instant printable / WhatsApp-ready English + Kannada reminder.</p>
+            </div>
+
+            <h4 style="margin:0 0 8px;">Recent Field Visits</h4>
+            {% for fv in field_visits %}
+              <div style="border-bottom:1px solid var(--border); padding:8px 0; font-size:0.85rem;">
+                <strong>{{ fv.property_no }}</strong> &middot; <span class="badge badge-info">{{ fv.outcome }}</span>
+                <div class="section-sub">{{ fv.notes or 'No notes' }} &mdash; {{ fv.visited_at }}</div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Receipts & Civic Projects -->
+      <div id="tab-ledger" class="tab-panel">
+        <div class="grid-2">
+          <div>
+            <h3 class="card-title" style="margin-bottom:10px;">Recent QR-Verified Receipts</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Receipt</th>
+                    <th>Property</th>
+                    <th>Amount</th>
+                    <th>Mode</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for pay in payments %}
+                    <tr>
+                      <td><strong>{{ pay.receipt_no }}</strong><br/><span class="section-sub">{{ pay.paid_at }}</span></td>
+                      <td>{{ pay.property_no }}<br/><span class="section-sub">{{ pay.owner_name }}</span></td>
+                      <td><strong>₹{{ "{:,.2f}".format(pay.amount) }}</strong></td>
+                      <td>{{ pay.payment_mode }}</td>
+                      <td><a class="btn btn-sm btn-outline" href="{{ url_for('view_receipt', receipt_no=pay.receipt_no) }}">View QR</a></td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="card-title" style="margin-bottom:10px;">Civic Participatory Budget Tally</h3>
+            {% for pr in projects %}
+              {% set pct = ((pr.funded_amount / pr.estimated_cost) * 100) | round | int if pr.estimated_cost else 0 %}
+              <div style="border:1px solid var(--border); border-radius:10px; padding:11px; margin-bottom:10px;">
+                <div style="display:flex; justify-content:space-between;">
+                  <strong>Ward {{ pr.ward }}: {{ pr.title }}</strong>
+                  <span class="badge badge-info">{{ pr.votes }} votes</span>
+                </div>
+                <div class="progress-track" style="margin:7px 0;">
+                  <div class="progress-fill" style="width:{{ [pct, 100] | min }}%;"></div>
+                </div>
+                <div class="section-sub">₹{{ "{:,.0f}".format(pr.funded_amount) }} / ₹{{ "{:,.0f}".format(pr.estimated_cost) }} ({{ pct }}%) &middot; {{ pr.status }}</div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Add / Edit Property Modal -->
+<div class="modal-backdrop" id="propertyModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 class="card-title" id="propertyModalTitle">Add Property Record</h3>
+      <button type="button" class="modal-close" onclick="closeModal('propertyModal')">&times;</button>
+    </div>
+    <form id="propertyForm" onsubmit="saveProperty(event)">
+      <input type="hidden" id="propId" />
+      <div class="grid-2" style="gap:10px;">
+        <div class="form-group">
+          <label class="form-label">Property Number</label>
+          <input id="propNo" class="input" type="text" placeholder="e.g., GP-W1-105" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Owner Name</label>
+          <input id="propOwner" class="input" type="text" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Phone</label>
+          <input id="propPhone" class="input" type="text" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ward (1–4)</label>
+          <select id="propWard" class="select">
+            <option value="1">Ward 1</option>
+            <option value="2">Ward 2</option>
+            <option value="3">Ward 3</option>
+            <option value="4">Ward 4</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Street</label>
+          <input id="propStreet" class="input" type="text" placeholder="e.g., Temple Road" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Property Type</label>
+          <select id="propType" class="select" onchange="autoCalcTax()">
+            <option value="Residential">Residential (₹2.5/sq.ft)</option>
+            <option value="Commercial">Commercial (₹5.5/sq.ft)</option>
+            <option value="Mixed">Mixed (₹4.0/sq.ft)</option>
+            <option value="Homestead">Homestead (₹1.8/sq.ft)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Built-up Area (sq.ft)</label>
+          <input id="propArea" class="input" type="number" min="100" value="1000" oninput="autoCalcTax()" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Assessed Tax (INR)</label>
+          <input id="propTax" class="input" type="number" step="0.01" min="50" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Due Date</label>
+          <input id="propDueDate" class="input" type="date" value="2026-12-31" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select id="propStatus" class="select">
+            <option value="Pending">Pending</option>
+            <option value="Overdue">Overdue</option>
+            <option value="Paid">Paid</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Full Address</label>
+        <input id="propAddress" class="input" type="text" required />
+      </div>
+      <div style="display:flex; gap:10px; justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('propertyModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Record</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Record Counter Payment Modal -->
+<div class="modal-backdrop" id="adminPayModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 class="card-title">Record Tax Payment</h3>
+      <button type="button" class="modal-close" onclick="closeModal('adminPayModal')">&times;</button>
+    </div>
+    <input type="hidden" id="adminPayPropNo" />
+    <p id="adminPaySummary" class="section-sub" style="margin-bottom:14px;"></p>
+    <div class="form-group">
+      <label class="form-label">Payment Mode</label>
+      <select id="adminPayMode" class="select">
+        <option value="Panchayat Counter (Cash)">Panchayat Counter (Cash)</option>
+        <option value="Counter UPI / QR">Counter UPI / QR</option>
+        <option value="Cheque / DD">Cheque / DD</option>
+      </select>
+    </div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button type="button" class="btn btn-outline" onclick="closeModal('adminPayModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="submitAdminPayment()">Confirm &amp; Issue Receipt</button>
+    </div>
+  </div>
+</div>
+
+<!-- Plot Inspector Modal -->
+<div class="modal-backdrop" id="plotModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 class="card-title" id="plotModalTitle">Parcel Details</h3>
+      <button type="button" class="modal-close" onclick="closeModal('plotModal')">&times;</button>
+    </div>
+    <div id="plotModalBody"></div>
+  </div>
+</div>
+
+<!-- Field Visit Modal -->
+<div class="modal-backdrop" id="visitModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 class="card-title">Log Field Collection Visit</h3>
+      <button type="button" class="modal-close" onclick="closeModal('visitModal')">&times;</button>
+    </div>
+    <form onsubmit="submitFieldVisit(event)">
+      <input type="hidden" id="visitPropNo" />
+      <div class="form-group">
+        <label class="form-label">Visit Outcome</label>
+        <select id="visitOutcome" class="select">
+          <option value="Notice Delivered">Notice Delivered</option>
+          <option value="Owner Away">Owner Away</option>
+          <option value="Promised Payment">Promised Payment This Week</option>
+          <option value="Dispute / Re-assessment Requested">Dispute / Re-assessment Requested</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Clerk Notes</label>
+        <textarea id="visitNotes" class="textarea" rows="3" placeholder="Optional remarks from door-to-door visit..."></textarea>
+      </div>
+      <div style="display:flex; gap:10px; justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('visitModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Visit Log</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function autoCalcTax() {
+  const area = document.getElementById("propArea").value || 1000;
+  const ptype = document.getElementById("propType").value;
+  try {
+    const res = await fetch(`/api/calculate-tax?area_sqft=${encodeURIComponent(area)}&property_type=${encodeURIComponent(ptype)}`);
+    const data = await res.json();
+    document.getElementById("propTax").value = data.total_tax;
+  } catch (e) {}
+}
+
+function openAddPropertyModal() {
+  document.getElementById("propertyModalTitle").textContent = "Add New Property Record";
+  document.getElementById("propId").value = "";
+  document.getElementById("propNo").value = "";
+  document.getElementById("propNo").disabled = false;
+  document.getElementById("propOwner").value = "";
+  document.getElementById("propPhone").value = "";
+  document.getElementById("propStreet").value = "";
+  document.getElementById("propAddress").value = "";
+  document.getElementById("propArea").value = 1000;
+  document.getElementById("propStatus").value = "Pending";
+  autoCalcTax();
+  openModal("propertyModal");
+}
+
+function openEditPropertyModal(p) {
+  document.getElementById("propertyModalTitle").textContent = "Edit Property — " + p.property_no;
+  document.getElementById("propId").value = p.id;
+  document.getElementById("propNo").value = p.property_no;
+  document.getElementById("propNo").disabled = true;
+  document.getElementById("propOwner").value = p.owner_name;
+  document.getElementById("propPhone").value = p.phone;
+  document.getElementById("propWard").value = p.ward;
+  document.getElementById("propStreet").value = p.street;
+  document.getElementById("propAddress").value = p.address;
+  document.getElementById("propType").value = p.property_type;
+  document.getElementById("propArea").value = p.area_sqft;
+  document.getElementById("propTax").value = p.tax_amount;
+  document.getElementById("propDueDate").value = p.due_date;
+  document.getElementById("propStatus").value = p.status;
+  openModal("propertyModal");
+}
+
+async function saveProperty(e) {
+  e.preventDefault();
+  const id = document.getElementById("propId").value;
+  const payload = {
+    property_no: document.getElementById("propNo").value,
+    owner_name: document.getElementById("propOwner").value,
+    phone: document.getElementById("propPhone").value,
+    ward: document.getElementById("propWard").value,
+    street: document.getElementById("propStreet").value,
+    address: document.getElementById("propAddress").value,
+    property_type: document.getElementById("propType").value,
+    area_sqft: document.getElementById("propArea").value,
+    tax_amount: document.getElementById("propTax").value,
+    due_date: document.getElementById("propDueDate").value,
+    status: document.getElementById("propStatus").value
+  };
+  const url = id ? `/api/admin/properties/${id}` : "/api/admin/properties";
+  const method = id ? "PUT" : "POST";
+
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Failed to save property");
+    return;
+  }
+  showToast(data.message);
+  setTimeout(() => window.location.reload(), 800);
+}
+
+function openRecordPaymentModal(p) {
+  document.getElementById("adminPayPropNo").value = p.property_no;
+  document.getElementById("adminPaySummary").innerHTML =
+    `Property: <strong>${escapeHtml(p.property_no)}</strong> (${escapeHtml(p.owner_name)}) &middot; Amount: <strong>₹${Number(p.tax_amount).toLocaleString("en-IN")}</strong>`;
+  openModal("adminPayModal");
+}
+
+async function submitAdminPayment() {
+  const property_no = document.getElementById("adminPayPropNo").value;
+  const payment_mode = document.getElementById("adminPayMode").value;
+  const res = await fetch("/api/admin/record-payment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ property_no, payment_mode })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Could not record payment");
+    return;
+  }
+  showToast("Receipt " + data.receipt.receipt_no + " issued!");
+  setTimeout(() => window.location.reload(), 850);
+}
+
+function inspectPlot(p) {
+  document.getElementById("plotModalTitle").textContent = `${p.property_no} — Ward ${p.ward}`;
+  const badgeClass = p.status === "Paid" ? "badge-paid" : p.status === "Overdue" ? "badge-overdue" : "badge-pending";
+  const pJson = JSON.stringify(p).replace(/'/g, "&#39;");
+  document.getElementById("plotModalBody").innerHTML = `
+    <div style="margin-bottom:14px;">
+      <span class="badge ${badgeClass}">${escapeHtml(p.status)}</span>
+      <h4 style="margin:8px 0 4px;">${escapeHtml(p.owner_name)}</h4>
+      <div class="section-sub">${escapeHtml(p.address)} &middot; 📞 ${escapeHtml(p.phone)}</div>
+      <div style="margin-top:10px; font-size:0.92rem;">
+        Type: <strong>${escapeHtml(p.property_type)}</strong> &middot; Area: <strong>${p.area_sqft} sq.ft</strong><br/>
+        2026-27 Tax: <strong>₹${Number(p.tax_amount).toLocaleString("en-IN")}</strong> (Due: ${escapeHtml(p.due_date)})
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-sm btn-outline" onclick='closeModal("plotModal"); openEditPropertyModal(${pJson})'>Edit Record</button>
+      ${p.status !== "Paid" ? `<button type="button" class="btn btn-sm btn-primary" onclick='closeModal("plotModal"); openRecordPaymentModal(${pJson})'>Collect Payment</button>` : ""}
+      ${p.status !== "Paid" ? `<button type="button" class="btn btn-sm btn-outline" onclick='closeModal("plotModal"); generateNoticeFromPlot(${pJson})'>Demand Notice</button>` : ""}
+    </div>
+  `;
+  openModal("plotModal");
+}
+
+function generateNoticeFromPlot(p) {
+  document.querySelector('[data-tab="tab-route"]').click();
+  generateNotice(p);
+}
+
+function generateNotice(p) {
+  const msg = `GRAM PANCHAYAT HOUSE TAX NOTICE / ಗ್ರಾಮ ಪಂಚಾಯತಿ ಮನೆ ತೆರಿಗೆ ಸೂಚನೆ\n` +
+    `Property No / ಆಸ್ತಿ ಸಂಖ್ಯೆ: ${p.property_no}\n` +
+    `Owner / ಮಾಲೀಕರು: ${p.owner_name} (Ward ${p.ward}, ${p.street})\n` +
+    `Due Amount / ಬಾಕಿ ಮೊತ್ತ: ₹${Number(p.tax_amount).toLocaleString("en-IN")} (${p.status})\n` +
+    `Due Date / ಕೊನೆಯ ದಿನಾಂಕ: ${p.due_date}\n` +
+    `Pay online via House Tax Hub to get a QR-verified receipt and unlock your Ward Civic Vote!`;
+
+  const box = document.getElementById("noticePreviewBox");
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong>Generated Bilingual Notice (${escapeHtml(p.property_no)})</strong>
+      <button type="button" class="btn btn-sm btn-primary" onclick="copyNoticeText()">Copy for WhatsApp / SMS</button>
+    </div>
+    <textarea id="noticeTextArea" class="textarea" rows="7" readonly>${escapeHtml(msg)}</textarea>
+  `;
+}
+
+function copyNoticeText() {
+  const ta = document.getElementById("noticeTextArea");
+  if (!ta) return;
+  ta.select();
+  navigator.clipboard?.writeText(ta.value);
+  showToast("Bilingual notice copied to clipboard!");
+}
+
+function openVisitModal(propNo) {
+  document.getElementById("visitPropNo").value = propNo;
+  document.getElementById("visitNotes").value = "";
+  openModal("visitModal");
+}
+
+async function submitFieldVisit(e) {
+  e.preventDefault();
+  const property_no = document.getElementById("visitPropNo").value;
+  const outcome = document.getElementById("visitOutcome").value;
+  const notes = document.getElementById("visitNotes").value;
+  const res = await fetch("/api/admin/field-visit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ property_no, outcome, notes })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Could not log visit");
+    return;
+  }
+  showToast(data.message);
+  setTimeout(() => window.location.reload(), 800);
+}
+
+function filterAdminTable() {
+  const q = (document.getElementById("adminSearch").value || "").toLowerCase();
+  const st = document.getElementById("adminStatusFilter").value;
+  const wd = document.getElementById("adminWardFilter").value;
+  document.querySelectorAll("#propertiesTable tbody tr").forEach((tr) => {
+    const matchText = tr.dataset.search.includes(q);
+    const matchStatus = st === "ALL" || tr.dataset.status === st;
+    const matchWard = wd === "ALL" || tr.dataset.ward === wd;
+    tr.style.display = matchText && matchStatus && matchWard ? "" : "none";
+  });
+}
+</script>
+{% endblock %}

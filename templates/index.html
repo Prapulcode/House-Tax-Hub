@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}House Tax Hub – Civic Transparency &amp; Digital Revenue{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div class="container hero-grid">
+    <div>
+      <div class="hero-badge" data-i18n="hero_badge">Gram Panchayat Smart Revenue &amp; Civic Ledger</div>
+      <h1 data-i18n="hero_title">Pay House Tax in Seconds. Track Every Rupee in Your Ward.</h1>
+      <p data-i18n="hero_desc">
+        No paper registers, no office queues, and zero calculation guesswork. View your itemized property tax,
+        download QR-verified receipts, and vote on local public works.
+      </p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <a href="{{ url_for('login') }}" class="btn btn-primary">Resident / Staff Login &rarr;</a>
+        <a href="#verify-section" class="btn btn-outline">Verify a Digital Receipt</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title" data-i18n="lookup_title">Instant Property Due Lookup</h3>
+        <span class="badge badge-info">2026-27 Cycle</span>
+      </div>
+      <form onsubmit="handlePropertyLookup(event)">
+        <div class="search-bar">
+          <input id="lookupInput" class="input" type="text" placeholder="Enter Property No (e.g., GP-W1-101) or Owner Name" />
+          <button type="submit" class="btn btn-primary" data-i18n="lookup_btn">Check Dues</button>
+        </div>
+      </form>
+      <div style="margin-top:8px; font-size:0.8rem; color:var(--muted);">
+        Quick try:
+        <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('lookupInput').value='GP-W1-101';">GP-W1-101</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('lookupInput').value='Kavitha';">Kavitha</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('lookupInput').value='GP-W2-202';">GP-W2-202</button>
+      </div>
+      <div id="lookupResults" style="margin-top:14px;"></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="grid-4">
+      <div class="kpi-card">
+        <div class="kpi-label">Registered Properties</div>
+        <div class="kpi-value">{{ stats.total_properties or 0 }}</div>
+        <div class="kpi-foot">Across 4 Gram Panchayat Wards</div>
+      </div>
+      <div class="kpi-card success">
+        <div class="kpi-label">Revenue Collected</div>
+        <div class="kpi-value">₹{{ "{:,.0f}".format(stats.total_collected or 0) }}</div>
+        <div class="kpi-foot">{{ stats.paid_count or 0 }} properties fully paid</div>
+      </div>
+      <div class="kpi-card warning">
+        <div class="kpi-label">Pending Dues</div>
+        <div class="kpi-value">₹{{ "{:,.0f}".format(stats.total_pending or 0) }}</div>
+        <div class="kpi-foot">{{ stats.unpaid_count or 0 }} properties awaiting payment</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Civic Works Funded</div>
+        <div class="kpi-value">25%</div>
+        <div class="kpi-foot">Auto-routed to ward-voted projects</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container grid-2">
+    <!-- Uncommon Feature 1: Where Your Tax Rupee Goes -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" data-i18n="where_goes">Where Every ₹100 of House Tax Goes</h3>
+          <p class="section-sub">Real-time Gram Sabha public expenditure commitment</p>
+        </div>
+        <span class="badge badge-paid">100% Open Ledger</span>
+      </div>
+      <div class="stacked-bar">
+        {% for item in budget_allocation %}
+          <div style="width:{{ item.pct }}%; background:{{ item.color }};" title="{{ item.name }}: ₹{{ item.pct }}"></div>
+        {% endfor %}
+      </div>
+      {% for item in budget_allocation %}
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px dashed var(--border); font-size:0.89rem;">
+          <span style="display:flex; align-items:center; gap:8px;">
+            <span style="width:11px; height:11px; border-radius:3px; background:{{ item.color }}; display:inline-block;"></span>
+            <span>{{ item.name }}</span>
+          </span>
+          <strong>₹{{ item.pct }} ({{ item.pct }}%)</strong>
+        </div>
+      {% endfor %}
+
+      <div style="margin-top:14px; font-size:0.84rem; color:var(--muted);">
+        Paid residents unlock a <strong>Ward Priority Vote</strong> inside their dashboard to choose which local project gets funded next.
+      </div>
+    </div>
+
+    <!-- Uncommon Feature 2: Ward Compliance Leaderboard -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" data-i18n="ward_board">Clean &amp; Compliant Ward Leaderboard</h3>
+          <p class="section-sub">Wards reaching 90%+ compliance unlock bonus Solar Streetlight grants</p>
+        </div>
+        <span class="badge badge-info">Gamified Civic Trust</span>
+      </div>
+      {% for w in leaderboard %}
+        <div style="margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; font-size:0.9rem; margin-bottom:5px;">
+            <strong>#{{ loop.index }} &middot; Ward {{ w.ward }}</strong>
+            <span>{{ w.paid_props }}/{{ w.total_props }} Paid (<strong>{{ w.compliance_pct }}%</strong>)</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:{{ w.compliance_pct }}%; background:{% if w.compliance_pct >= 75 %}var(--success){% elif w.compliance_pct >= 50 %}var(--primary){% else %}var(--accent){% endif %};"></div>
+          </div>
+          <div style="font-size:0.78rem; color:var(--muted); margin-top:3px;">
+            Collected: ₹{{ "{:,.0f}".format(w.collected_amount) }} of ₹{{ "{:,.0f}".format(w.expected_amount) }}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- Uncommon Feature 3: Tamper-Proof Receipt Authenticator -->
+<section class="section" id="verify-section">
+  <div class="container grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" data-i18n="verify_title">Tamper-Proof Receipt Authenticator</h3>
+          <p class="section-sub">Verify any digital or printed House Tax Hub receipt via HMAC-SHA256</p>
+        </div>
+        <span class="badge badge-info">Zero-Forgery Check</span>
+      </div>
+      <form onsubmit="handleVerifyReceipt(event)">
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="verifyReceiptNo">Receipt Number</label>
+            <input id="verifyReceiptNo" class="input" type="text" placeholder="e.g., HTH-2026-1002" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="verifyHash">Verification Hash (16-char)</label>
+            <input id="verifyHash" class="input" type="text" placeholder="e.g., A1B2C3D4..." required />
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <button type="submit" class="btn btn-primary" data-i18n="verify_btn">Verify Authenticity</button>
+          {% if sample_receipt %}
+            <button
+              type="button"
+              class="btn btn-outline btn-sm"
+              onclick="document.getElementById('verifyReceiptNo').value='{{ sample_receipt.receipt_no }}'; document.getElementById('verifyHash').value='{{ sample_receipt.verification_hash }}';"
+            >
+              Fill Latest Sample Receipt
+            </button>
+          {% endif %}
+        </div>
+      </form>
+      <div id="verifyResult"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Top Resident-Voted Ward Projects</h3>
+          <p class="section-sub">Funded directly by House Tax collections</p>
+        </div>
+      </div>
+      {% for pr in projects %}
+        {% set pct = ((pr.funded_amount / pr.estimated_cost) * 100) | round | int if pr.estimated_cost else 0 %}
+        <div style="padding:10px 0; border-bottom:1px solid var(--border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <strong>{{ pr.title }}</strong>
+              <div class="section-sub">Ward {{ pr.ward }} &middot; {{ pr.category }} &middot; {{ pr.votes }} resident votes</div>
+            </div>
+            <span class="badge {% if pr.status == 'Funded' %}badge-paid{% elif pr.status == 'In Progress' %}badge-info{% else %}badge-pending{% endif %}">
+              {{ pr.status }}
+            </span>
+          </div>
+          <div class="progress-track" style="margin-top:8px;">
+            <div class="progress-fill" style="width:{{ [pct, 100] | min }}%;"></div>
+          </div>
+          <div style="font-size:0.78rem; color:var(--muted); margin-top:4px;">
+            ₹{{ "{:,.0f}".format(pr.funded_amount) }} funded of ₹{{ "{:,.0f}".format(pr.estimated_cost) }} target ({{ pct }}%)
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}

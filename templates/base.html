@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}House Tax Hub – Digital Revenue Collection Platform{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <header class="navbar no-print">
+    <div class="container nav-inner">
+      <a href="{{ url_for('index') }}" class="brand">
+        <div class="brand-emblem">HTH</div>
+        <div>
+          <div class="brand-title" data-i18n="brand_title">House Tax Hub</div>
+          <div class="brand-sub" data-i18n="brand_sub">Digital Panchayat Revenue Platform</div>
+        </div>
+      </a>
+
+      <nav class="nav-actions">
+        <a href="{{ url_for('index') }}" class="nav-pill" data-i18n="nav_home">Transparency Hub</a>
+        <a href="{{ url_for('index') }}#verify-section" class="nav-pill" data-i18n="nav_verify">Verify Receipt</a>
+        <button id="langToggleBtn" type="button" class="nav-pill" onclick="toggleLanguage()">🌐 ಕನ್ನಡ / EN</button>
+        {% if user %}
+          {% if user.role == 'admin' %}
+            <a href="{{ url_for('admin_dashboard') }}" class="nav-pill solid">Admin Center</a>
+          {% else %}
+            <a href="{{ url_for('resident_dashboard') }}" class="nav-pill solid">My Property ({{ user.property_no }})</a>
+          {% endif %}
+          <a href="{{ url_for('logout') }}" class="nav-pill" data-i18n="nav_logout">Logout</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" class="nav-pill solid" data-i18n="nav_login">Portal Login</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer no-print">
+    <div class="container">
+      <strong>House Tax Hub</strong> &mdash; Digital Revenue Collection &amp; Civic Transparency Platform &middot;
+      Gram Panchayat &amp; Municipal Prototype (25CPD37)
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

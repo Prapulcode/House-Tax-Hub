@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}Resident Portal ({{ prop.property_no }}) – House Tax Hub{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <h1 style="margin:0; font-size:1.65rem;" data-i18n="resident_welcome">Resident Tax &amp; Civic Dashboard</h1>
+        <p class="section-sub">
+          Welcome, <strong>{{ prop.owner_name }}</strong> &middot; Property ID: <code>{{ prop.property_no }}</code> &middot; Ward {{ prop.ward }}
+        </p>
+      </div>
+      <div>
+        {% if prop.status == 'Paid' %}
+          <span class="badge badge-paid" style="font-size:0.9rem; padding:6px 14px;">&#10004; 2026-27 Tax Paid</span>
+        {% elif prop.status == 'Overdue' %}
+          <span class="badge badge-overdue" style="font-size:0.9rem; padding:6px 14px;">&#9888; Overdue</span>
+        {% else %}
+          <span class="badge badge-pending" style="font-size:0.9rem; padding:6px 14px;">&#9203; Payment Pending</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Uncommon Feature: Voice Tax Mitra -->
+    <div class="voice-bar" style="margin-bottom:20px;">
+      <div>
+        <strong>🔊 Voice Tax Mitra (Audio Assistant)</strong>
+        <div class="section-sub">Hear your house tax amount, due date, and payment status read aloud in English or Kannada.</div>
+      </div>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        data-i18n="voice_btn"
+        onclick="speakTaxSummary('{{ prop.property_no }}', '{{ prop.owner_name }}', '{{ prop.tax_amount }}', '{{ prop.status }}', '{{ prop.due_date }}')"
+      >
+        Listen to Tax Summary (Voice Mitra)
+      </button>
+    </div>
+
+    <div class="grid-2">
+      <!-- Property & Tax Due Card -->
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Property &amp; Assessment Details</h3>
+          <span class="badge badge-info">{{ prop.property_type }}</span>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:0.9rem; margin-bottom:16px;">
+          <div><span class="section-sub">Owner</span><br/><strong>{{ prop.owner_name }}</strong></div>
+          <div><span class="section-sub">Phone</span><br/><strong>{{ prop.phone }}</strong></div>
+          <div><span class="section-sub">Ward &amp; Street</span><br/><strong>Ward {{ prop.ward }}, {{ prop.street }}</strong></div>
+          <div><span class="section-sub">Built-up Area</span><br/><strong>{{ prop.area_sqft }} sq.ft</strong></div>
+          <div style="grid-column:span 2;"><span class="section-sub">Address</span><br/><strong>{{ prop.address }}</strong></div>
+        </div>
+
+        <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <div class="kpi-label">2026-27 House Tax Due</div>
+            <div style="font-size:1.85rem; font-weight:800; color:var(--primary-dark);">
+              {% if prop.status == 'Paid' %}₹0 <span style="font-size:0.9rem; font-weight:600; color:var(--success);">(Settled ₹{{ "{:,.2f}".format(prop.tax_amount) }})</span>{% else %}₹{{ "{:,.2f}".format(prop.tax_amount) }}{% endif %}
+            </div>
+            <div class="section-sub">Due Date: {{ prop.due_date }}</div>
+          </div>
+          {% if prop.status != 'Paid' %}
+            <button type="button" class="btn btn-accent" onclick="openModal('payModal')" data-i18n="pay_now">
+              Pay House Tax Now
+            </button>
+          {% else %}
+            <span class="badge badge-paid" style="padding:8px 14px;">On-Time Citizen Badge</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Itemized Tax Formula Explainer -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Transparent Tax Calculation Breakdown</h3>
+            <p class="section-sub">Zero guesswork: see exactly how your ₹{{ "{:,.2f}".format(prop.tax_amount) }} is computed</p>
+          </div>
+        </div>
+        <table>
+          <tbody>
+            <tr>
+              <td>Base Property Assessment ({{ breakdown.area_sqft }} sq.ft &times; ₹{{ breakdown.base_rate }}/sq.ft)</td>
+              <td style="text-align:right;"><strong>₹{{ "{:,.2f}".format(breakdown.base_tax) }}</strong></td>
+            </tr>
+            <tr>
+              <td>Solar Streetlight Maintenance Cess (8%)</td>
+              <td style="text-align:right;">₹{{ "{:,.2f}".format(breakdown.streetlight_cess) }}</td>
+            </tr>
+            <tr>
+              <td>Drinking Water &amp; Sanitation Cess (7%)</td>
+              <td style="text-align:right;">₹{{ "{:,.2f}".format(breakdown.water_sanitation_cess) }}</td>
+            </tr>
+            <tr>
+              <td>Early-Bird Digital Rebate (-5%)</td>
+              <td style="text-align:right; color:var(--success);">-₹{{ "{:,.2f}".format(breakdown.early_rebate) }}</td>
+            </tr>
+            <tr>
+              <td><strong>Final Assessed Tax ({{ breakdown.assessment_year }})</strong></td>
+              <td style="text-align:right; font-size:1.05rem;"><strong>₹{{ "{:,.2f}".format(prop.tax_amount) }}</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Uncommon Feature: Participatory Civic Budget Vote + Ward Leaderboard -->
+    <div class="grid-2" style="margin-top:20px;">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title" data-i18n="vote_title">Participatory Civic Budget Vote</h3>
+            <p class="section-sub">25% of your tax automatically funds the winning project in Ward {{ prop.ward }}</p>
+          </div>
+          {% if prop.status == 'Paid' and not existing_vote %}
+            <span class="badge badge-paid">Vote Unlocked!</span>
+          {% elif existing_vote %}
+            <span class="badge badge-info">Vote Recorded</span>
+          {% else %}
+            <span class="badge badge-pending">Pay Tax to Unlock</span>
+          {% endif %}
+        </div>
+
+        {% for pr in ward_projects %}
+          {% set pct = ((pr.funded_amount / pr.estimated_cost) * 100) | round | int if pr.estimated_cost else 0 %}
+          <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; {% if existing_vote and existing_vote.project_id == pr.id %}border-color:var(--primary); background:var(--primary-light);{% endif %}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+              <div>
+                <strong>{{ pr.title }}</strong>
+                <div class="section-sub">{{ pr.category }} &middot; <strong>{{ pr.votes }}</strong> votes &middot; ₹{{ "{:,.0f}".format(pr.funded_amount) }} / ₹{{ "{:,.0f}".format(pr.estimated_cost) }}</div>
+              </div>
+              {% if prop.status == 'Paid' and not existing_vote %}
+                <button type="button" class="btn btn-sm btn-primary" onclick="castCivicVote({{ pr.id }})">Vote</button>
+              {% elif existing_vote and existing_vote.project_id == pr.id %}
+                <span class="badge badge-paid">&#10004; Your Vote</span>
+              {% endif %}
+            </div>
+            <div class="progress-track" style="margin-top:8px;">
+              <div class="progress-fill" style="width:{{ [pct, 100] | min }}%;"></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Payment Records &amp; QR-Verified Receipts</h3>
+            <p class="section-sub">Download or verify any past and current official receipt</p>
+          </div>
+        </div>
+        {% if payments %}
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Receipt No</th>
+                  <th>Year</th>
+                  <th>Amount</th>
+                  <th>Mode</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for pay in payments %}
+                  <tr>
+                    <td><strong>{{ pay.receipt_no }}</strong><br/><span style="font-size:0.74rem; color:var(--muted);">{{ pay.paid_at }}</span></td>
+                    <td>{{ pay.assessment_year }}</td>
+                    <td><strong>₹{{ "{:,.2f}".format(pay.amount) }}</strong></td>
+                    <td>{{ pay.payment_mode }}</td>
+                    <td>
+                      <a href="{{ url_for('view_receipt', receipt_no=pay.receipt_no) }}" class="btn btn-sm btn-outline">Receipt &amp; QR</a>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="section-sub">No payments recorded yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Simulated Online Payment Modal -->
+<div class="modal-backdrop" id="payModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 class="card-title">Pay House Tax &mdash; {{ prop.property_no }}</h3>
+      <button type="button" class="modal-close" onclick="closeModal('payModal')">&times;</button>
+    </div>
+    <p class="section-sub" style="margin-bottom:14px;">
+      Owner: <strong>{{ prop.owner_name }}</strong> &middot; Amount Payable: <strong>₹{{ "{:,.2f}".format(prop.tax_amount) }}</strong>
+    </p>
+    <div class="form-group">
+      <label class="form-label" for="residentPayMode">Select Payment Method</label>
+      <select id="residentPayMode" class="select">
+        <option value="UPI (QR / GPay / PhonePe)">UPI (QR / GPay / PhonePe)</option>
+        <option value="NetBanking">NetBanking (Karnataka Gramin / SBI)</option>
+        <option value="Debit / RuPay Card">Debit / RuPay Card</option>
+      </select>
+    </div>
+    <div style="background:var(--primary-light); padding:12px; border-radius:9px; font-size:0.84rem; margin-bottom:16px;">
+      Upon confirmation, a <strong>tamper-proof QR receipt</strong> will be issued immediately and your <strong>Ward {{ prop.ward }} Civic Vote</strong> will unlock!
+    </div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button type="button" class="btn btn-outline" onclick="closeModal('payModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="submitResidentPayment()">Confirm &amp; Pay ₹{{ "{:,.2f}".format(prop.tax_amount) }}</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function submitResidentPayment() {
+  const mode = document.getElementById("residentPayMode").value;
+  try {
+    const res = await fetch("/api/resident/pay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payment_mode: mode })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Payment failed");
+      return;
+    }
+    showToast("Payment successful! Receipt " + data.receipt.receipt_no + " generated.");
+    setTimeout(() => window.location.reload(), 900);
+  } catch (e) {
+    showToast("Network error while recording payment.");
+  }
+}
+
+async function castCivicVote(projectId) {
+  try {
+    const res = await fetch("/api/resident/vote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project_id: projectId })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Could not cast vote");
+      return;
+    }
+    showToast(data.message);
+    setTimeout(() => window.location.reload(), 900);
+  } catch (e) {
+    showToast("Network error while voting.");
+  }
+}
+</script>
+{% endblock %}
